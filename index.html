@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anaconda and Dots</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { overflow-x: hidden; }
+  main { overflow: hidden; }
+  body { background: #0f1b2d; color: #e8eef7; font-family: system-ui, sans-serif; overflow-x: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+
+  #nature { z-index: -1; }
+  .intro, .outro {
+    min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; text-align: center; padding: 16px;
+  }
+  .intro { padding-top: 14vh; gap: 18px; color: #fff; text-shadow: 0 2px 16px rgba(12, 48, 70, .55); }
+  .outro { justify-content: center; }
+  h1 { font: 700 clamp(40px, 8vw, 88px)/1.05 Georgia, "Times New Roman", serif; letter-spacing: -.02em; }
+  h1 em { color: #ffe58a; }
+  .eyebrow { font-size: 13px; font-weight: 700; letter-spacing: .28em; text-transform: uppercase; }
+  .intro .lead { max-width: 30em; font-size: clamp(16px, 2.2vw, 20px); line-height: 1.6; }
+  .panel {
+    position: relative; z-index: 2; width: min(520px, 100%); padding: 44px 32px; border-radius: 30px;
+    background: rgba(255, 253, 244, .9); color: #1f3a24; backdrop-filter: blur(10px);
+    box-shadow: 0 30px 70px rgba(20, 50, 20, .35);
+  }
+  .panel h2 { font: 700 clamp(30px, 6vw, 44px)/1.15 Georgia, serif; margin: 10px 0 12px; }
+  .panel p { color: #4d6450; line-height: 1.6; margin-bottom: 26px; }
+  .trophy { font-size: 56px; }
+  .counter {
+    position: fixed; top: 16px; right: 16px; z-index: 3; display: flex; align-items: center; gap: 10px;
+    padding: 10px 16px; border-radius: 99px; background: rgba(255, 253, 244, .92); color: #1f3a24;
+    font-size: 14px; font-weight: 700; box-shadow: 0 8px 24px rgba(20, 50, 20, .25);
+  }
+  .meter { width: 80px; height: 8px; border-radius: 4px; background: #d6e3c2; overflow: hidden; }
+  .meter i { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #4c8a35, #a5d25a); transition: width .5s; }
+
+  .station { position: relative; height: 90vh; min-height: 460px; }
+  .card {
+    position: absolute; top: 50%; z-index: 2; width: min(360px, 42vw); padding: 0 26px 24px;
+    background: linear-gradient(165deg, #fffdf5, #eef7df); color: #1f3a24; border-radius: 24px;
+    border: 1px solid rgba(255,255,255,.9);
+    box-shadow: 0 2px 0 #c5dca0, 0 24px 50px rgba(20,50,20,.35);
+    opacity: 0; transition: opacity .5s ease, transform .7s cubic-bezier(.2, .9, .3, 1.2);
+  }
+  .banner {
+    height: 74px; margin: 0 -26px 40px; border-radius: 23px 23px 0 0; position: relative;
+    background:
+      radial-gradient(60% 90% at 15% 110%, #5d9b4a 60%, transparent 61%),
+      radial-gradient(70% 80% at 60% 115%, #3f7d45 60%, transparent 61%),
+      radial-gradient(50% 90% at 95% 110%, #6fae52 60%, transparent 61%),
+      radial-gradient(circle at 82% 30%, #fff3a6 11px, transparent 12px),
+      linear-gradient(#8cc6e0, #d8f0dc);
+  }
+  .badge {
+    position: absolute; left: 22px; bottom: -28px; width: 58px; height: 58px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 30px;
+    background: #fff; box-shadow: 0 6px 16px rgba(20,50,20,.3);
+  }
+  .card small { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #4c8a35; }
+  .card h2 { margin: 6px 0 8px; font-family: Georgia, serif; font-size: 27px; line-height: 1.2; }
+  .card p { color: #4d6450; line-height: 1.55; }
+  .progress { display: flex; gap: 6px; margin-top: 18px; }
+  .progress i { flex: 1; height: 6px; border-radius: 3px; background: #d6e3c2; }
+  .progress i.done { background: linear-gradient(90deg, #4c8a35, #8cc152); }
+  /* Dot on the left puts the card on the right, and the other way round. */
+  .left .card  { left: 44%;  transform: perspective(900px) translate(120px, -50%) rotateY(-35deg); }
+  .right .card { right: 44%; transform: perspective(900px) translate(-120px, -50%) rotateY(35deg); }
+  .station.show .card { opacity: 1; transform: perspective(900px) translate(0, -50%); }
+
+  @media (max-width: 700px) {
+    .card { width: 60vw; padding: 0 16px 18px; }
+    .banner { height: 56px; margin: 0 -16px 34px; }
+    .badge { left: 14px; bottom: -24px; width: 48px; height: 48px; font-size: 25px; }
+    .card h2 { font-size: 20px; }
+    .card p { font-size: 14px; }
+    .left .card  { left: 34vw; }
+    .right .card { right: 34vw; }
+  }
+
+  button {
+    position: relative; z-index: 2; padding: 15px 32px; border: 0; border-radius: 99px;
+    background: linear-gradient(135deg, #4c8a35, #2f6b2c); color: #fff; font-size: 16px; font-weight: 700;
+    cursor: pointer; box-shadow: 0 10px 24px rgba(20, 60, 20, .35); transition: transform .2s, box-shadow .2s;
+  }
+  button:hover { transform: translateY(-3px); box-shadow: 0 16px 30px rgba(20, 60, 20, .4); }
+  button:focus-visible { outline: 3px solid #ffe58a; outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { .card, .arrow { transition: none; animation: none; } }
+</style>
+</head>
+<body>
+  <canvas id="nature" aria-hidden="true"></canvas>
+  <canvas id="scene" aria-hidden="true"></canvas>
+
+  <div class="counter"><span id="count" aria-live="polite"></span><span class="meter" aria-hidden="true"><i id="fill"></i></span></div>
+
+  <header class="intro">
+    <div class="eyebrow">A scroll adventure</div>
+    <h1>Anaconda <em>and</em> Dots</h1>
+    <p class="lead">Follow the winding trail through the meadow. Each golden dot hides a message.</p>
+    <button id="start">Start exploring &#8595;</button>
+  </header>
+
+  <main id="stations"></main>
+
+  <footer class="outro">
+    <div class="panel">
+      <div class="trophy" aria-hidden="true">&#127942;</div>
+      <h2>You found them all!</h2>
+      <p>The anaconda touched every dot. Thanks for visiting.</p>
+      <button id="top">Explore again</button>
+    </div>
+  </footer>
+
+<script>
+// Edit the card text here. Each entry adds one dot to the zigzag.
+const CARDS = [
+  { icon: "👋", title: "Hello!",       message: "You found the first dot. Welcome to my page." },
+  { icon: "🌿", title: "Great job!",   message: "That is two. Keep scrolling." },
+  { icon: "🔥", title: "Almost there", message: "Only one more dot to find." },
+  { icon: "🏆", title: "You did it!",  message: "That was the last dot." },
+];
+
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+const nature = document.getElementById("nature");
+const bg = nature.getContext("2d");
+const main = document.getElementById("stations");
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const STEP = 4;   // distance in pixels between stored path points
+
+const stations = CARDS.map((card, i) => {
+  const el = document.createElement("section");
+  el.className = "station " + (i % 2 ? "right" : "left");
+  const box = document.createElement("article");
+  box.className = "card";
+  box.innerHTML = '<div class="banner"><span class="badge" aria-hidden="true"></span></div>' +
+    '<small></small><h2></h2><p></p><div class="progress" aria-hidden="true"></div>';
+  box.querySelector(".badge").textContent = card.icon;
+  box.querySelector("small").textContent = `Dot ${i + 1} of ${CARDS.length}`;
+  box.querySelector("h2").textContent = card.title;
+  box.querySelector("p").textContent = card.message;
+  CARDS.forEach((_, k) => {
+    const bar = document.createElement("i");
+    if (k <= i) bar.className = "done";
+    box.querySelector(".progress").append(bar);
+  });
+  el.append(box);
+  main.append(el);
+  return el;
+});
+
+let W, H, R, dots, path, startS, headS = null, before = 0;
+
+// Lays out the dots and the winding path for the current screen size.
+function layout() {
+  W = document.documentElement.clientWidth;
+  H = innerHeight;
+  const ratio = devicePixelRatio || 1;
+  canvas.width = W * ratio;
+  canvas.height = H * ratio;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  nature.width = canvas.width;
+  nature.height = canvas.height;
+  bg.setTransform(ratio, 0, 0, ratio, 0, 0);
+  R = Math.max(14, Math.min(30, W * 0.03));
+
+  const side = W < 700 ? 0.16 : 0.24;
+  dots = stations.map((el, i) => ({
+    x: W * (i % 2 ? 1 - side : side),
+    y: el.offsetTop + el.offsetHeight / 2,
+  }));
+
+  const last = dots[dots.length - 1];
+  const points = [
+    { x: -W * 0.25, y: H * 0.8 },   // the body waits off the left edge
+    { x: W * 0.5, y: H * 0.86 },
+    ...dots,
+    { x: W * 0.5, y: last.y + H * 0.8 },
+  ];
+  path = [points[0]];
+  for (let i = 1; i < points.length; i++) addCurve(points[i - 1], points[i], i === 2);
+  startS = path.findIndex(p => p.x >= W * 0.5) * STEP;
+  headS = null;
+}
+
+// Adds an S-shaped curve from a to b, stored as evenly spaced points.
+function addCurve(a, b, fromStart) {
+  const mid = (b.y - a.y) / 2;
+  const c1 = fromStart ? { x: a.x + W * 0.2, y: a.y } : { x: a.x, y: a.y + mid };
+  const c2 = { x: b.x, y: b.y - mid };
+  for (let n = 1; n <= 2000; n++) {
+    const t = n / 2000, u = 1 - t;
+    const x = u*u*u*a.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*b.x;
+    const y = u*u*u*a.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*b.y;
+    const prev = path[path.length - 1];
+    if (Math.hypot(x - prev.x, y - prev.y) >= STEP) path.push({ x, y });
+  }
+}
+
+// Position and direction at a distance s along the path.
+function at(s) {
+  const i = Math.max(0, Math.min(path.length - 2, Math.floor(s / STEP)));
+  const a = path[i], b = path[i + 1];
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const f = Math.max(0, Math.min(1, s / STEP - i));
+  return {
+    x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f,
+    dx: (b.x - a.x) / len, dy: (b.y - a.y) / len,
+  };
+}
+
+// How far along the path the head should be for the current scroll position.
+function targetS() {
+  if (scrollY < 2) return startS;
+  const y = scrollY + H * 0.55 + Math.max(0, H * 0.31 - scrollY * 0.6);
+  let i = Math.floor(startS / STEP);
+  while (i < path.length - 1 && path[i].y < y) i++;
+  return i * STEP;
+}
+
+// One lit ball, drawn once and then reused.
+function makeBall(light, base, dark) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  const fill = g.createRadialGradient(42, 38, 3, 64, 64, 64);
+  fill.addColorStop(0, light);
+  fill.addColorStop(0.45, base);
+  fill.addColorStop(1, dark);
+  g.fillStyle = fill;
+  g.arc(64, 64, 64, 0, Math.PI * 2);
+  g.fill();
+  return c;
+}
+const GOLD = makeBall("#fff6d0", "#ffc83d", "#a86400");
+const EYE = makeBall("#fff3a8", "#e0b21f", "#6b4c00");
+const STRIPE = makeBall("#ffb45c", "#c9701c", "#5a2c05");
+
+function ball(sprite, x, y, r) { ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2); }
+
+function oval(x, y, rx, ry, angle, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// A body point, wiggling sideways so it slithers. d is the distance behind the head.
+function bodyPoint(d) {
+  const p = at(headS - d);
+  const wave = calm ? 0 : Math.sin((headS - d) / (R * 2)) * R * 0.45 * Math.min(1, d / (R * 4));
+  return { x: p.x - p.dy * wave, y: p.y + p.dx * wave - scrollY };
+}
+
+function drawSnake(eaten, now) {
+  const length = R * (15 + eaten * 4);
+  const radius = d => {
+    const along = d / length;
+    return R * (along < 0.5 ? 1 : 1 - (along - 0.5) * 1.6);
+  };
+  const parts = [];
+  for (let d = 0; d <= length; d += R * 0.22) parts.push({ ...bodyPoint(d), r: radius(d) });
+
+  for (const p of parts) oval(p.x + R * 0.35, p.y + R * 0.45, p.r, p.r, 0, "rgba(20,50,10,.07)");
+  // Each layer is narrower, lighter and nudged toward the light, which rounds the body.
+  const layers = [
+    [2, 4, 0, "#1d2408"], [2, 0, 0, "#47561a"], [1.55, 0, 0.14, "#62742a"],
+    [1, 0, 0.27, "#7d9036"], [0.4, 0, 0.4, "#a5b654"],
+  ];
+  ctx.lineCap = "round";
+  for (const [width, extra, shift, color] of layers) {
+    ctx.strokeStyle = color;
+    for (let i = parts.length - 2; i >= 0; i--) {
+      const a = parts[i], b = parts[i + 1];
+      ctx.lineWidth = a.r * width + extra;
+      ctx.beginPath();
+      ctx.moveTo(a.x - a.r * shift, a.y - a.r * shift);
+      ctx.lineTo(b.x - b.r * shift, b.y - b.r * shift);
+      ctx.stroke();
+    }
+  }
+  for (let d = R * 2.2, n = 0; d < length - R; d += R * 1.35, n++) {
+    const p = bodyPoint(d), r = radius(d);
+    const shift = (n % 2 ? 1 : -1) * r * 0.18;
+    oval(p.x + shift, p.y, r * 0.5, r * 0.38, n, "rgba(22,24,6,.85)");
+  }
+  drawHead(now);
+}
+
+function drawHead(now) {
+  const p = at(headS);
+  ctx.save();
+  ctx.translate(p.x, p.y - scrollY);
+  ctx.rotate(Math.atan2(p.dy, p.dx));   // the head now points along +x
+
+  if (now % 900 < 260) {   // flicking tongue
+    ctx.strokeStyle = "#ff5c7a";
+    ctx.lineWidth = R * 0.14;
+    ctx.beginPath();
+    ctx.moveTo(R * 1.4, 0);
+    ctx.lineTo(R * 2.2, 0);
+    ctx.lineTo(R * 2.65, R * 0.35);
+    ctx.moveTo(R * 2.2, 0);
+    ctx.lineTo(R * 2.65, -R * 0.35);
+    ctx.stroke();
+  }
+  const skin = ctx.createRadialGradient(R * 0.1, -R * 0.3, R * 0.1, 0, 0, R * 1.9);
+  skin.addColorStop(0, "#b4c35e");
+  skin.addColorStop(0.5, "#667a2a");
+  skin.addColorStop(1, "#2b360e");
+  ctx.fillStyle = skin;
+  ctx.strokeStyle = "#1d2408";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-R * 1.3, -R * 0.8);
+  ctx.bezierCurveTo(-R * 0.2, -R * 1.5, R * 0.8, -R * 0.95, R * 1.45, -R * 0.45);
+  ctx.quadraticCurveTo(R * 1.8, 0, R * 1.45, R * 0.45);
+  ctx.bezierCurveTo(R * 0.8, R * 0.95, -R * 0.2, R * 1.5, -R * 1.3, R * 0.8);
+  ctx.fill();
+  ctx.stroke();
+  for (const side of [-1, 1]) oval(R * 1.3, side * R * 0.2, R * 0.08, R * 0.05, 0, "#1d2408");
+  for (const side of [-1, 1]) {
+    for (const x of [0.3, -0.15, -0.6]) ball(STRIPE, R * x, side * R * 0.8, R * 0.2);
+    ball(EYE, R * 0.6, side * R * 0.6, R * 0.27);
+    oval(R * 0.68, side * R * 0.6, R * 0.13, R * 0.07, 0, "#050505");
+  }
+  ctx.restore();
+}
+
+// ---- Nature background ----
+
+// The same "random" number every time for the same input, so plants stay put.
+function noise(n) {
+  const v = Math.sin(n * 127.1) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+function blob(x, y, rx, ry, color) {
+  bg.fillStyle = color;
+  bg.beginPath();
+  bg.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  bg.fill();
+}
+
+function shape(color, points) {
+  bg.fillStyle = color;
+  bg.beginPath();
+  points.forEach(([x, y]) => bg.lineTo(x, y));
+  bg.fill();
+}
+
+function hills(base, height, width, top, bottom, seed) {
+  const fill = bg.createLinearGradient(0, base - height, 0, base + 60);
+  fill.addColorStop(0, top);
+  fill.addColorStop(1, bottom);
+  bg.fillStyle = fill;
+  bg.beginPath();
+  bg.moveTo(0, H);
+  for (let x = 0; x <= W + 8; x += 8) {
+    const t = x / width + seed;
+    bg.lineTo(x, base - height * (0.55 + 0.3 * Math.sin(t) + 0.15 * Math.sin(t * 2.7)));
+  }
+  bg.lineTo(W, H);
+  bg.fill();
+}
+
+function glow(x, y, r, color, clear) {
+  const g = bg.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color);
+  g.addColorStop(1, clear);
+  blob(x, y, r, r, g);
+}
+
+function pine(x, y, size, color) {
+  bg.fillStyle = "#4d3822";
+  bg.fillRect(x - size * 0.06, y - size * 0.25, size * 0.12, size * 0.25);
+  for (let i = 0; i < 3; i++) {
+    const top = y - size * (1 - i * 0.22), half = size * (0.2 + i * 0.07);
+    shape(color, [[x, top], [x + half, top + size * 0.4], [x - half, top + size * 0.4]]);
+  }
+}
+
+function leafyTree(x, y, size) {
+  blob(x, y, size * 0.5, size * 0.14, "rgba(30, 60, 20, .25)");
+  bg.fillStyle = "#6b4a2b";
+  bg.fillRect(x - size * 0.08, y - size * 0.6, size * 0.16, size * 0.6);
+  blob(x - size * 0.28, y - size * 0.7, size * 0.36, size * 0.34, "#2f6b35");
+  glow(x, y - size * 0.55, size * 0.3, "rgba(15,45,20,.35)", "rgba(15,45,20,0)");
+  blob(x + size * 0.28, y - size * 0.72, size * 0.36, size * 0.34, "#38783a");
+  blob(x, y - size * 0.98, size * 0.42, size * 0.4, "#458a41");
+  glow(x - size * 0.12, y - size * 1.12, size * 0.3, "rgba(190,230,110,.55)", "rgba(190,230,110,0)");
+}
+
+function meadow(top, now) {
+  if (top > H) return;
+  const grass = bg.createLinearGradient(0, top, 0, top + H);
+  grass.addColorStop(0, "#b7d977");
+  grass.addColorStop(1, "#7fb45a");
+  bg.fillStyle = grass;
+  bg.fillRect(0, Math.max(0, top), W, H);
+
+  // Plants in rows down the page; only the rows on screen are drawn.
+  const gap = 90;
+  const first = Math.max(1, Math.floor(-top / gap) - 1);
+  for (let row = first; top + row * gap < H + 200; row++) {
+    const y = top + row * gap;
+    for (let i = 0; i < 6; i++) {
+      const x = noise(row * 13 + i) * W, dy = noise(row * 7 + i * 3) * gap;
+      const sway = calm ? 0 : Math.sin(now / 700 + row + i) * 3;
+      if (i < 4) {   // grass tuft
+        bg.strokeStyle = "#5c933f";
+        bg.lineWidth = 2;
+        bg.beginPath();
+        for (const lean of [-7, 0, 7]) {
+          bg.moveTo(x, y + dy);
+          bg.quadraticCurveTo(x + lean * 0.4, y + dy - 9, x + lean + sway, y + dy - 15);
+        }
+        bg.stroke();
+      } else {       // flower
+        const color = ["#fff", "#ffd84d", "#f48fb1", "#b39ddb"][Math.floor(noise(row + i * 5) * 4)];
+        for (let k = 0; k < 5; k++) {
+          const a = k * Math.PI * 0.4;
+          blob(x + Math.cos(a) * 5 + sway, y + dy + Math.sin(a) * 5, 3.5, 3.5, color);
+        }
+        blob(x + sway, y + dy, 3, 3, "#e59a00");
+      }
+    }
+    // A tree or a rock near one edge.
+    const side = noise(row * 3.7) < 0.5;
+    const x = side ? noise(row) * W * 0.09 : W - noise(row) * W * 0.09;
+    const size = Math.min(150, W * 0.2) * (0.7 + noise(row * 5) * 0.5);
+    if (row % 3 === 0) {
+      blob(x, y, size * 0.3, size * 0.17, "#8d938c");
+      blob(x - size * 0.08, y - size * 0.05, size * 0.17, size * 0.1, "#aab0a8");
+    } else if (row % 2) {
+      leafyTree(x, y, size);
+    }
+  }
+}
+
+function drawNature(now) {
+  const sky = bg.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#1f5f99");
+  sky.addColorStop(0.4, "#6fb4d8");
+  sky.addColorStop(0.72, "#ffe9bd");
+  bg.fillStyle = sky;
+  bg.fillRect(0, 0, W, H);
+
+  // Nearer layers move faster than far ones, which gives depth.
+  const sunX = W * 0.82, sunY = H * 0.17 - scrollY * 0.2;
+  glow(sunX, sunY, 170, "rgba(255,236,160,.85)", "rgba(255,236,160,0)");
+  blob(sunX, sunY, 36, 36, "#fff6c4");
+  for (let i = 0; i < 5; i++) {
+    const drift = calm ? 0 : now * 0.008 * (1 + i * 0.3);
+    const x = (noise(i + 2) * W + drift) % (W + 300) - 150;
+    const y = H * (0.07 + i * 0.075) - scrollY * 0.3;
+    for (const [dx, dy, r] of [[0, 0, 56], [-46, 10, 40], [42, 8, 46], [14, -18, 40]]) {
+      glow(x + dx, y + dy, r, "rgba(255,255,255,.65)", "rgba(255,255,255,0)");
+    }
+  }
+  hills(H * 0.71 - scrollY * 0.45, H * 0.27, 150, "#7894b5", "#c9d6cf", 1);
+  hills(H * 0.73 - scrollY * 0.55, H * 0.19, 110, "#5c8f8c", "#a9c9ae", 4);
+  hills(H * 0.75 - scrollY * 0.7, H * 0.13, 90, "#4a8260", "#6c9d66", 9);
+  const treeLine = H * 0.74 - scrollY * 0.85;
+  for (let i = 0, x = 0; x < W + 40; i++, x += 34) {
+    pine(x, treeLine + noise(i) * 14, 55 + noise(i + 9) * 55, i % 2 ? "#24573a" : "#2e6644");
+  }
+  meadow(H * 0.74 - scrollY, now);
+
+  if (calm) return;
+  for (let i = 0; i < 14; i++) {   // falling leaves
+    const y = (noise(i) * H + now * 0.03 * (0.6 + noise(i + 4))) % (H + 20) - 10;
+    const x = noise(i + 8) * W + Math.sin(now / 900 + i) * 30;
+    bg.save();
+    bg.translate(x, y);
+    bg.rotate(Math.sin(now / 500 + i));
+    blob(0, 0, 7, 3, i % 3 ? "#d98a2b" : "#c7b332");
+    bg.restore();
+  }
+}
+
+function frame(now) {
+  if (W !== document.documentElement.clientWidth || H !== innerHeight) layout();
+  const goal = targetS();
+  headS = headS === null || calm ? goal : headS + (goal - headS) * (1 - Math.exp(-(now - before) / 180));   // glide after the scroll
+  before = now;
+
+  drawNature(now);
+  ctx.clearRect(0, 0, W, H);
+
+  // Sandy trail showing the way down.
+  ctx.lineCap = ctx.lineJoin = "round";
+  for (const [width, color] of [[R * 2.6, "rgba(122,92,45,.22)"], [R * 2.1, "rgba(236,211,150,.6)"]]) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    for (let s = startS; s < path.length * STEP; s += 16) {
+      const p = at(s);
+      if (p.y - scrollY > -80 && p.y - scrollY < H + 80) ctx.lineTo(p.x, p.y - scrollY);
+    }
+    ctx.stroke();
+  }
+
+  let eaten = 0;
+  const headY = at(headS).y;
+  dots.forEach((dot, i) => {
+    const touched = headY >= dot.y - R * 1.3;
+    stations[i].classList.toggle("show", touched);
+    if (touched) { eaten++; return; }
+    const bob = calm ? 0 : Math.sin(now / 350 + i) * 6;
+    const y = dot.y - scrollY;
+    oval(dot.x, y + R * 1.3, R * 0.8, R * 0.25, 0, "rgba(0,0,0,.35)");
+    const pulse = calm ? 0.5 : (now / 1400 + i * 0.25) % 1;
+    ctx.strokeStyle = `rgba(255,190,30,${1 - pulse})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(dot.x, y + bob, R * (0.9 + pulse), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.save();
+    ctx.shadowColor = "#ffc83d";
+    ctx.shadowBlur = 25;
+    ball(GOLD, dot.x, y + bob, R * 0.85);
+    ctx.restore();
+  });
+
+  document.getElementById("count").textContent = `${eaten} / ${CARDS.length} dots`;
+  document.getElementById("fill").style.width = `${eaten / CARDS.length * 100}%`;
+  drawSnake(eaten, now);
+  requestAnimationFrame(frame);
+}
+
+document.getElementById("start").addEventListener("click", () =>
+  scrollTo({ top: stations[0].offsetTop, behavior: calm ? "auto" : "smooth" }));
+document.getElementById("top").addEventListener("click", () => scrollTo({ top: 0, behavior: "smooth" }));
+layout();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

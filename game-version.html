@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anaconda and Dots</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0f1b2d; color: #e8eef7; font-family: system-ui, sans-serif; overflow-x: hidden; }
+  section {
+    min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; padding: 16px; text-align: center;
+  }
+  .intro h1 { font-size: clamp(32px, 8vw, 64px); }
+  .arrow { font-size: 32px; animation: bob 1.2s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(10px); } }
+  /* The game stays hidden until it is scrolled into view. */
+  .game > * {
+    opacity: 0; transform: perspective(900px) translateY(120px) rotateX(45deg) scale(.7);
+    transition: opacity .8s ease, transform .9s cubic-bezier(.2, .9, .3, 1.2);
+  }
+  .game.show > * { opacity: 1; transform: none; }
+  canvas {
+    width: min(96vw, 95vh, 760px); aspect-ratio: 600 / 460; touch-action: none;
+    background: #16263f; border: 2px solid #2c456b; border-radius: 12px;
+  }
+  p { color: #9fb2cf; font-size: 14px; text-align: center; }
+  .overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    padding: 20px; background: rgba(5, 10, 20, .65);
+  }
+  .overlay[hidden] { display: none; }
+  .card {
+    width: min(100%, 340px); padding: 28px; text-align: center;
+    background: #fff; color: #1b2638; border-radius: 16px;
+    box-shadow: 0 20px 50px rgba(0,0,0,.4); animation: pop .25s ease-out;
+  }
+  .card h2 { margin-bottom: 10px; }
+  .card p { color: #4a5a75; font-size: 16px; line-height: 1.5; }
+  button {
+    margin-top: 20px; padding: 10px 24px; border: 0; border-radius: 8px;
+    background: #2f9e62; color: #fff; font-size: 15px; cursor: pointer;
+  }
+  @keyframes pop { from { transform: scale(.8); opacity: 0; } }
+</style>
+</head>
+<body>
+  <section class="intro">
+    <h1>Anaconda and Dots</h1>
+    <p>Scroll down to wake the anaconda.</p>
+    <div class="arrow" aria-hidden="true">&#8595;</div>
+  </section>
+
+  <section class="game" id="game">
+  <h2>Find all four dots</h2>
+  <canvas id="board" width="1200" height="920"></canvas>
+  <p id="hint">The anaconda moves by itself. Use arrow keys, WASD or swipe to steer it.</p>
+  </section>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="card" role="dialog" aria-labelledby="title">
+      <h2 id="title"></h2>
+      <p id="message"></p>
+      <button id="next">Continue</button>
+    </div>
+  </div>
+
+<script>
+// Where the dots sit on the 20 x 20 board.
+const DOTS = [{ x: 4, y: 4 }, { x: 15, y: 5 }, { x: 14, y: 15 }, { x: 5, y: 14 }];
+// Edit the card text here. Cards appear in this order, one for each dot touched.
+const CARDS = [
+  { title: "Hello!",       message: "You found the first dot. Welcome to my page." },
+  { title: "Great job!",   message: "That is two. Keep going." },
+  { title: "Almost there", message: "Only one more dot to find." },
+  { title: "You did it!",  message: "The anaconda touched every dot. Thanks for playing." },
+];
+
+const SIZE = 20, STEP_MS = 140;
+const TILT = 55 * Math.PI / 180, CAMERA = 40, FOCAL = 980;
+const ctx = document.getElementById("board").getContext("2d");
+const overlay = document.getElementById("overlay");
+const nextButton = document.getElementById("next");
+let grow, snake, dir, queued, dots, manual, paused, lastTail, lastStep = 0, visible = false;
+ctx.scale(2, 2);   // sharp on high-resolution screens
+
+function reset() {
+  snake = Array.from({ length: 10 }, (_, i) => ({ x: 10 - i, y: 10 }));
+  grow = 0;
+  dir = { x: 1, y: 0 };
+  queued = [];
+  dots = DOTS.slice();
+  manual = false;
+  paused = false;
+  lastTail = snake[snake.length - 1];
+  lastStep = 0;
+}
+
+// Autopilot: head toward the nearest dot without reversing.
+function autoDirection() {
+  const head = snake[0];
+  const dist = d => Math.abs(d.x - head.x) + Math.abs(d.y - head.y);
+  const target = dots.reduce((a, b) => dist(b) < dist(a) ? b : a);
+  const options = [{x:1,y:0}, {x:-1,y:0}, {x:0,y:1}, {x:0,y:-1}]
+    .filter(o => o.x !== -dir.x || o.y !== -dir.y);
+  const score = o =>
+    Math.abs(target.x - head.x - o.x) + Math.abs(target.y - head.y - o.y);
+  return options.reduce((a, b) => score(b) < score(a) ? b : a);
+}
+
+function step() {
+  if (paused || !visible) return;
+  dir = manual ? (queued.shift() || dir) : autoDirection();
+  // Walls wrap around, so the game never ends.
+  const head = {
+    x: (snake[0].x + dir.x + SIZE) % SIZE,
+    y: (snake[0].y + dir.y + SIZE) % SIZE,
+  };
+  snake.unshift(head);
+  lastStep = performance.now();
+
+  const hit = dots.findIndex(d => d.x === head.x && d.y === head.y);
+  if (hit >= 0) {
+    dots.splice(hit, 1);
+    grow += 3;
+    showCard(CARDS[DOTS.length - dots.length - 1]);
+  }
+  if (grow > 0) {   // keep the tail, so the anaconda gets longer
+    grow--;
+    lastTail = snake[snake.length - 1];
+  } else lastTail = snake.pop();
+}
+
+// Turns a board position (u, v) at a given height into a screen point.
+function project(u, v, height = 0) {
+  const x = u - SIZE / 2, z = v - SIZE / 2;
+  const scale = FOCAL / (CAMERA - z * Math.cos(TILT) - height * Math.sin(TILT));
+  return {
+    x: 300 + x * scale,
+    y: 200 + (z * Math.sin(TILT) - height * Math.cos(TILT)) * scale,
+    scale,
+  };
+}
+
+function polygon(points, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  points.forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.closePath();
+  ctx.fill();
+}
+
+function shadow(u, v, radius) {
+  const p = project(u + 0.2, v + 0.15);
+  ctx.fillStyle = "rgba(0, 0, 0, .35)";
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, radius * p.scale, radius * p.scale * Math.sin(TILT), 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// A lit ball: bright at the top left, dark at the edge.
+function sphere(u, v, height, radius, light, base, dark) {
+  const p = project(u, v, height), r = radius * p.scale;
+  const g = ctx.createRadialGradient(p.x - r * 0.35, p.y - r * 0.4, r * 0.05, p.x, p.y, r);
+  g.addColorStop(0, light);
+  g.addColorStop(0.45, base);
+  g.addColorStop(1, dark);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawBoard() {
+  const corner = (u, v, h) => project(u, v, h);
+  polygon([corner(0, SIZE), corner(SIZE, SIZE), corner(SIZE, SIZE, -1), corner(0, SIZE, -1)], "#0a1424");
+  for (let u = 0; u < SIZE; u++) {
+    for (let v = 0; v < SIZE; v++) {
+      polygon([corner(u, v), corner(u + 1, v), corner(u + 1, v + 1), corner(u, v + 1)],
+        (u + v) % 2 ? "#1b3050" : "#203a5f");
+    }
+  }
+}
+
+// Where each body part is right now, gliding between grid squares.
+function positions(now) {
+  const t = Math.min((now - lastStep) / STEP_MS, 1);
+  return snake.map((part, i) => {
+    let from = snake[i + 1] || lastTail;
+    // Don't glide across the whole board when wrapping through a wall.
+    if (Math.abs(part.x - from.x) + Math.abs(part.y - from.y) > 1) from = part;
+    return {
+      u: from.x + (part.x - from.x) * t + 0.5,
+      v: from.y + (part.y - from.y) * t + 0.5,
+    };
+  });
+}
+
+// A dark oval marking on the anaconda's back.
+function blotch(u, v, radius) {
+  const p = project(u, v, radius * 1.75), r = radius * 0.48 * p.scale;
+  ctx.fillStyle = "rgba(22, 24, 6, .82)";
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, r, r * 0.75, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawHead(head, now) {
+  const at = (forward, side) => [
+    head.u + dir.x * forward - dir.y * side,
+    head.v + dir.y * forward + dir.x * side,
+  ];
+  const tongue = () => {
+    if (now % 900 > 250) return;
+    const points = [at(0.5, 0), at(1.05, 0), at(1.3, 0.18), at(1.05, 0), at(1.3, -0.18)]
+      .map(([u, v]) => project(u, v, 0.45));
+    ctx.strokeStyle = "#ff5c7a";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    points.forEach(p => ctx.lineTo(p.x, p.y));
+    ctx.stroke();
+  };
+  if (dir.y < 0) tongue();
+  const skin = ["#c3cc78", "#6f7d2c", "#2b3310"];
+  sphere(...at(-0.15, 0), 0.6, 0.72, ...skin);
+  sphere(...at(0.35, 0), 0.52, 0.56, ...skin);   // snout
+  for (const side of [-0.36, 0.36]) {
+    for (const back of [0.2, -0.05, -0.3]) {   // orange and black eye stripe
+      sphere(...at(back, side * 1.25), 0.95, 0.13, "#ffb45c", "#c9701c", "#5a2c05");
+    }
+    sphere(...at(0.34, side), 1.05, 0.16, "#fff3a8", "#e0b21f", "#6b4c00");
+    sphere(...at(0.42, side), 1.1, 0.07, "#4a4a4a", "#050505", "#000000");
+  }
+  if (dir.y >= 0) tongue();
+}
+
+function draw(now) {
+  ctx.clearRect(0, 0, 600, 460);
+  drawBoard();
+
+  const body = positions(now);
+  const things = [];   // everything standing on the board, drawn back to front
+
+  for (const d of dots) {
+    const u = d.x + 0.5, v = d.y + 0.5;
+    const height = 0.75 + Math.sin(now / 300 + d.x) * 0.2;
+    shadow(u, v, 0.4);
+    things.push({ v, draw: () => sphere(u, v, height, 0.48, "#fff6d0", "#ffc83d", "#a86400") });
+  }
+
+  for (let i = body.length - 1; i >= 0; i--) {
+    const part = body[i];
+    // Thick in the middle, narrowing to a thin tail.
+    const along = i / body.length;
+    const radius = along < 0.5 ? 0.64 : 0.64 - (along - 0.5);
+    shadow(part.u, part.v, radius);
+    const next = body[i + 1];
+    const joined = next && Math.abs(next.u - part.u) + Math.abs(next.v - part.v) < 1.5;
+    // Extra balls between parts make the body look like one smooth tube.
+    const balls = joined ? 6 : 1;
+    for (let k = balls - 1; k >= (i === 0 ? 1 : 0); k--) {
+      const u = joined ? part.u + (next.u - part.u) * k / balls : part.u;
+      const v = joined ? part.v + (next.v - part.v) * k / balls : part.v;
+      things.push({ v, draw: () => sphere(u, v, radius, radius, "#a9b45c", "#66752a", "#303a12") });
+      // Sorted slightly forward so neighbouring balls don't cover the marking.
+      if (k === (joined ? 3 : 0) && i > 0) {
+        things.push({ v: v + 0.4, draw: () => blotch(u, v, radius) });
+      }
+    }
+    if (i === 0) {
+      things.push({ v: part.v + 0.42, draw: () => drawHead(part, now) });
+    }
+  }
+
+  things.sort((a, b) => a.v - b.v).forEach(thing => thing.draw());
+  requestAnimationFrame(draw);
+}
+
+function showCard(card) {
+  paused = true;
+  document.getElementById("title").textContent = card.title;
+  document.getElementById("message").textContent = card.message;
+  nextButton.textContent = dots.length ? "Continue" : "Play again";
+  overlay.hidden = false;
+  nextButton.focus();
+}
+
+nextButton.addEventListener("click", () => {
+  overlay.hidden = true;
+  if (dots.length) paused = false;
+  else reset();
+});
+
+function turn(x, y) {
+  if (paused) return;
+  const last = queued.length ? queued[queued.length - 1] : dir;
+  manual = true;
+  if ((x === -last.x && y === -last.y) || (x === last.x && y === last.y)) return;
+  if (queued.length < 2) queued.push({ x, y });
+}
+
+const KEYS = {
+  ArrowUp: [0,-1], ArrowDown: [0,1], ArrowLeft: [-1,0], ArrowRight: [1,0],
+  w: [0,-1], s: [0,1], a: [-1,0], d: [1,0],
+};
+addEventListener("keydown", e => {
+  const move = KEYS[e.key];
+  if (!move || !visible) return;   // above the game, arrows scroll the page
+  e.preventDefault();
+  turn(...move);
+});
+
+let start = null;
+const board = document.getElementById("board");
+board.addEventListener("pointerdown", e => start = { x: e.clientX, y: e.clientY });
+board.addEventListener("pointerup", e => {
+  if (!start) return;
+  const dx = e.clientX - start.x, dy = e.clientY - start.y;
+  start = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+  if (Math.abs(dx) > Math.abs(dy)) turn(Math.sign(dx), 0);
+  else turn(0, Math.sign(dy));
+});
+
+// Start the effect once enough of the game is on screen; rest it when scrolled away.
+new IntersectionObserver(([entry]) => {
+  visible = entry.intersectionRatio >= 0.6;
+  entry.target.classList.toggle("show", visible);
+}, { threshold: [0, 0.6] }).observe(document.getElementById("game"));
+
+reset();
+setInterval(step, STEP_MS);
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
